@@ -8,6 +8,7 @@ use Asseco\CustomFields\App\Contracts\CustomField;
 use Asseco\CustomFields\App\Contracts\PlainType;
 use Asseco\CustomFields\App\Contracts\RemoteType;
 use Asseco\CustomFields\Tests\TestCase;
+use Illuminate\Support\Facades\Http;
 
 class RemoteCustomFieldControllerTest extends TestCase
 {
@@ -89,5 +90,67 @@ class RemoteCustomFieldControllerTest extends TestCase
             ]);
 
         $this->assertCount(1, $this->customField::all());
+    }
+
+    #[\PHPUnit\Framework\Attributes\Test]
+    public function resolves_single_object_returned_by_crud_get_when_data_path_is_set()
+    {
+        $remoteType = $this->createUsersRemoteType();
+
+        Http::fake([
+            'remote.test/users/u-1' => Http::response(['id' => 'u-1', 'display-name' => 'Jane Doe']),
+        ]);
+
+        $this
+            ->getJson(route('custom-field.remote.resolveByIdentifierValue', [$remoteType->id, 'u-1']))
+            ->assertOk()
+            ->assertExactJson(['id' => 'u-1', 'name' => 'Jane Doe']);
+    }
+
+    #[\PHPUnit\Framework\Attributes\Test]
+    public function resolves_item_from_list_under_data_path()
+    {
+        $remoteType = $this->createUsersRemoteType();
+
+        Http::fake([
+            'remote.test/users/u-2' => Http::response(['items' => [
+                ['id' => 'u-1', 'display-name' => 'Jane Doe'],
+                ['id' => 'u-2', 'display-name' => 'John Doe'],
+            ]]),
+        ]);
+
+        $this
+            ->getJson(route('custom-field.remote.resolveByIdentifierValue', [$remoteType->id, 'u-2']))
+            ->assertOk()
+            ->assertExactJson(['id' => 'u-2', 'name' => 'John Doe']);
+    }
+
+    #[\PHPUnit\Framework\Attributes\Test]
+    public function returns_empty_response_when_remote_returns_no_data()
+    {
+        $remoteType = $this->createUsersRemoteType();
+
+        Http::fake([
+            'remote.test/users/u-3' => Http::response('', 200),
+        ]);
+
+        $response = $this
+            ->getJson(route('custom-field.remote.resolveByIdentifierValue', [$remoteType->id, 'u-3']))
+            ->assertOk();
+
+        $this->assertSame('{}', $response->getContent());
+    }
+
+    private function createUsersRemoteType(): RemoteType
+    {
+        return $this->remoteType::factory()->create([
+            'plain_type_id' => $this->plainType::query()->where('name', 'string')->first()->id,
+            'url' => 'http://remote.test/users',
+            'method' => 'GET',
+            'body' => null,
+            'data_path' => 'items',
+            'identifier_property' => 'id',
+            'mappings' => ['display-name' => 'name'],
+        ]);
     }
 }

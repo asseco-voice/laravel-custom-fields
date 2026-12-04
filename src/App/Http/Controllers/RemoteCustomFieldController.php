@@ -124,7 +124,15 @@ class RemoteCustomFieldController extends Controller
     public function resolveByIdentifierValue(RemoteType $remoteType, string $identifierValue): JsonResponse
     {
         $data = $remoteType->getRemoteData($identifierValue);
-        $data = $remoteType->data_path ? Arr::get($data, $remoteType->data_path) : $data;
+
+        // a CRUD-style GET by id returns the record itself, without the list's data_path wrapper
+        if ($remoteType->data_path && Arr::has($data, $remoteType->data_path)) {
+            $data = Arr::get($data, $remoteType->data_path);
+        }
+
+        if (!is_array($data)) {
+            return response()->json(null);
+        }
 
         // check if not list ... if API returned just one item, not a list
         if (!array_is_list($data)) {
